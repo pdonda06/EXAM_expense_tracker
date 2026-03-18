@@ -9,7 +9,20 @@ import { useCurrency } from "@/context/CurrencyContext";
 import { SummaryCard } from "@/components/SummaryCard";
 import { BudgetProgressBar } from "@/components/BudgetProgressBar";
 import { ExpenseCard } from "@/components/ExpenseCard";
-import { DashboardCharts } from "@/components/DashboardCharts";
+import dynamic from "next/dynamic";
+
+const DashboardCharts = dynamic(
+  () => import("@/components/DashboardCharts").then((mod) => ({ default: mod.DashboardCharts })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="h-[380px] rounded-xl bg-muted animate-pulse" />
+        <div className="h-[380px] rounded-xl bg-muted animate-pulse" />
+      </div>
+    ),
+  }
+);
 import { Expense } from "@/types/expense";
 import { useRouter } from "next/navigation";
 import { deleteExpense } from "@/store/expenseSlice";
@@ -60,9 +73,11 @@ export default function DashboardPage() {
     }
   };
 
-  if (status === "loading") {
+  if (status === "loading" || status === "idle") {
     return (
       <div className="space-y-6 animate-pulse">
+        <div className="h-10 w-48 rounded-lg bg-muted" />
+        <div className="h-5 w-72 rounded bg-muted" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-32 rounded-xl bg-muted" />
