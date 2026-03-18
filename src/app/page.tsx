@@ -1,65 +1,179 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useEffect, useState } from "react";
+import { useAppDispatch, useAppSelector } from "@/store";
+import { fetchExpenses } from "@/store/expenseSlice";
+import { fetchBudget } from "@/store/budgetSlice";
+import { useExpenseSummary } from "@/hooks/useExpenseSummary";
+import { useCurrency } from "@/context/CurrencyContext";
+import { SummaryCard } from "@/components/SummaryCard";
+import { BudgetProgressBar } from "@/components/BudgetProgressBar";
+import { ExpenseCard } from "@/components/ExpenseCard";
+import { DashboardCharts } from "@/components/DashboardCharts";
+import { Expense } from "@/types/expense";
+import { useRouter } from "next/navigation";
+import { deleteExpense } from "@/store/expenseSlice";
+
+function getCurrentMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export default function DashboardPage() {
+  const dispatch = useAppDispatch();
+  const router = useRouter();
+  const expenses = useAppSelector((state) => state.expenses.expenses);
+  const status = useAppSelector((state) => state.expenses.status);
+  const [currentMonth] = useState(getCurrentMonth());
+  const summary = useExpenseSummary(currentMonth);
+  const { formatAmount } = useCurrency();
+
+  useEffect(() => {
+    dispatch(fetchExpenses());
+    dispatch(fetchBudget(currentMonth));
+  }, [dispatch, currentMonth]);
+
+  const monthExpenses = expenses.filter((e) =>
+    e.date.startsWith(currentMonth)
+  );
+  const daysInMonth = new Date(
+    parseInt(currentMonth.split("-")[0]),
+    parseInt(currentMonth.split("-")[1]),
+    0
+  ).getDate();
+  const avgPerDay =
+    monthExpenses.length > 0
+      ? Math.round(summary.totalSpent / daysInMonth)
+      : 0;
+
+  const recentExpenses = [...expenses]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 5);
+
+  const handleEdit = (expense: Expense) => {
+    router.push(`/expenses/${expense.id}/edit`);
+  };
+
+  const handleDelete = async (id: string) => {
+    if (confirm("Are you sure you want to delete this expense?")) {
+      await dispatch(deleteExpense(id));
+    }
+  };
+
+  if (status === "loading") {
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-32 rounded-xl bg-muted" />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="h-[380px] rounded-xl bg-muted" />
+          <div className="h-[380px] rounded-xl bg-muted" />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="space-y-8">
+      <div className="animate-fade-in-up">
+        <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
+          Dashboard
+        </h1>
+        <p className="text-muted-foreground mt-1">
+          Welcome back! Here&apos;s your financial overview for{" "}
+          <span className="font-semibold text-foreground/80">
+            {new Date(currentMonth + "-01").toLocaleDateString("en-US", {
+              month: "long",
+              year: "numeric",
+            })}
+          </span>
+        </p>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryCard
+          label="Total Spent"
+          value={formatAmount(summary.totalSpent)}
+          subLabel={`${monthExpenses.length} transactions`}
+          trend="up"
+          icon="💸"
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+        <SummaryCard
+          label="Monthly Budget"
+          value={formatAmount(summary.totalBudget)}
+          subLabel={summary.totalBudget > 0 ? "Budget set" : "No budget set"}
+          trend="neutral"
+          icon="🎯"
+        />
+        <SummaryCard
+          label="Remaining"
+          value={formatAmount(Math.max(summary.remaining, 0))}
+          subLabel={
+            summary.remaining < 0
+              ? `Over budget by ${formatAmount(Math.abs(summary.remaining))}`
+              : "Under budget"
+          }
+          trend={summary.remaining >= 0 ? "down" : "up"}
+          icon="💰"
+        />
+        <SummaryCard
+          label="Avg per Day"
+          value={formatAmount(avgPerDay)}
+          subLabel={`Over ${daysInMonth} days`}
+          trend="neutral"
+          icon="📅"
+        />
+      </div>
+
+      {/* Budget Progress */}
+      {summary.totalBudget > 0 && (
+        <div className="animate-fade-in-up">
+          <BudgetProgressBar
+            spent={summary.totalSpent}
+            budget={summary.totalBudget}
+            month={currentMonth}
+          />
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      )}
+
+      {/* Charts */}
+      <div className="animate-fade-in-up">
+        <DashboardCharts expenses={expenses} currentMonth={currentMonth} />
+      </div>
+
+      {/* Recent Expenses */}
+      <div className="animate-fade-in-up">
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-xl">🕐</span>
+          <h2 className="text-xl font-semibold">Recent Expenses</h2>
         </div>
-      </main>
+        {recentExpenses.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-16 text-center rounded-2xl border border-dashed border-border/60 bg-white">
+            <span className="text-5xl mb-3">📭</span>
+            <h3 className="text-lg font-semibold text-foreground/80">No expenses yet</h3>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Start tracking by adding your first expense.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {recentExpenses.map((expense, i) => (
+              <div key={expense.id} style={{ animationDelay: `${i * 80}ms` }} className="animate-fade-in-up">
+                <ExpenseCard
+                  expense={expense}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
+
