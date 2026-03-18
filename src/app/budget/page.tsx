@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAppDispatch, useAppSelector } from "@/store";
-import { fetchBudget, setBudget } from "@/store/budgetSlice";
+import { fetchBudget, fetchAllBudgets, setBudget } from "@/store/budgetSlice";
 import { fetchExpenses } from "@/store/expenseSlice";
 import { useCurrency } from "@/context/CurrencyContext";
 import { BudgetProgressBar } from "@/components/BudgetProgressBar";
@@ -27,13 +27,7 @@ export default function BudgetPage() {
 
   useEffect(() => {
     dispatch(fetchExpenses());
-    // Fetch budgets for current and next few months
-    const now = new Date();
-    for (let i = -2; i <= 2; i++) {
-      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-      const m = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      dispatch(fetchBudget(m));
-    }
+    dispatch(fetchAllBudgets());
   }, [dispatch]);
 
   // When selected month changes, update the input

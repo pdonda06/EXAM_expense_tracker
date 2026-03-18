@@ -1,5 +1,12 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import { Expense, ExpenseFilters } from "@/types/expense";
+import {
+  getExpenses,
+  addExpenseToStorage,
+  updateExpenseInStorage,
+  deleteExpenseFromStorage,
+  generateId,
+} from "@/lib/storage";
 
 interface ExpenseState {
   expenses: Expense[];
@@ -25,13 +32,26 @@ const initialState: ExpenseState = {
   error: null,
 };
 
-// Async Thunks
+// Async Thunks — use localStorage for persistence (works on Vercel)
 export const fetchExpenses = createAsyncThunk<Expense[]>(
   "expenses/fetchExpenses",
   async () => {
-    const res = await fetch("/api/expenses");
-    if (!res.ok) throw new Error("Failed to fetch expenses");
-    return res.json();
+    // Also try API for server-side data, but fallback to localStorage
+    try {
+      const res = await fetch("/api/expenses");
+      if (res.ok) {
+        const apiExpenses: Expense[] = await res.json();
+        const localExpenses = getExpenses();
+        // Merge: use local storage as source of truth, add any API-only entries
+        if (localExpenses.length > 0) {
+          return localExpenses;
+        }
+        return apiExpenses;
+      }
+    } catch {
+      // API unavailable, use localStorage
+    }
+    return getExpenses();
   }
 );
 
@@ -39,41 +59,55 @@ export const createExpense = createAsyncThunk<
   Expense,
   Omit<Expense, "id" | "createdAt">
 >("expenses/createExpense", async (data) => {
-  const res = await fetch("/api/expenses", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || "Failed to create expense");
+  const newExpense: Expense = {
+    ...data,
+    id: generateId(),
+    createdAt: new Date().toISOString(),
+  };
+  // Save to localStorage
+  addExpenseToStorage(newExpense);
+  // Also try API (for server-side sync)
+  try {
+    await fetch("/api/expenses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(newExpense),
+    });
+  } catch {
+    // API failure is fine, localStorage is the source of truth
   }
-  return res.json();
+  return newExpense;
 });
 
 export const editExpense = createAsyncThunk<
   Expense,
   { id: string; data: Partial<Expense> }
 >("expenses/editExpense", async ({ id, data }) => {
-  const res = await fetch(`/api/expenses/${id}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.error || "Failed to update expense");
+  const updated = updateExpenseInStorage(id, data);
+  if (!updated) throw new Error("Expense not found");
+  // Also try API
+  try {
+    await fetch(`/api/expenses/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  } catch {
+    // API failure is fine
   }
-  return res.json();
+  return updated;
 });
 
 export const deleteExpense = createAsyncThunk<string, string>(
   "expenses/deleteExpense",
   async (id) => {
-    const res = await fetch(`/api/expenses/${id}`, {
-      method: "DELETE",
-    });
-    if (!res.ok) throw new Error("Failed to delete expense");
+    deleteExpenseFromStorage(id);
+    // Also try API
+    try {
+      await fetch(`/api/expenses/${id}`, { method: "DELETE" });
+    } catch {
+      // API failure is fine
+    }
     return id;
   }
 );

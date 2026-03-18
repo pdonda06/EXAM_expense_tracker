@@ -1,23 +1,31 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import { MonthlyBudget } from "@/types/expense";
+import { getBudgets, getBudgetForMonth, setBudgetForMonth } from "@/lib/storage";
 
 interface BudgetState {
   budgets: MonthlyBudget[];
   status: "idle" | "loading" | "succeeded" | "failed";
+  error: string | null;
 }
 
 const initialState: BudgetState = {
   budgets: [],
   status: "idle",
+  error: null,
 };
 
+// Async Thunks — use localStorage for persistence (works on Vercel)
 export const fetchBudget = createAsyncThunk<MonthlyBudget, string>(
   "budget/fetchBudget",
   async (month) => {
-    const res = await fetch(`/api/budget?month=${month}`);
-    if (!res.ok) throw new Error("Failed to fetch budget");
-    const data = await res.json();
-    return { month, amount: data.amount } as MonthlyBudget;
+    return getBudgetForMonth(month);
+  }
+);
+
+export const fetchAllBudgets = createAsyncThunk<MonthlyBudget[]>(
+  "budget/fetchAllBudgets",
+  async () => {
+    return getBudgets();
   }
 );
 
@@ -25,13 +33,18 @@ export const setBudget = createAsyncThunk<
   MonthlyBudget,
   { month: string; amount: number }
 >("budget/setBudget", async ({ month, amount }) => {
-  const res = await fetch("/api/budget", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ month, amount }),
-  });
-  if (!res.ok) throw new Error("Failed to set budget");
-  return res.json();
+  const result = setBudgetForMonth(month, amount);
+  // Also try API (for server-side sync)
+  try {
+    await fetch("/api/budget", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ month, amount }),
+    });
+  } catch {
+    // API failure is fine, localStorage is the source of truth
+  }
+  return result;
 });
 
 const budgetSlice = createSlice({
@@ -46,6 +59,7 @@ const budgetSlice = createSlice({
     builder
       .addCase(fetchBudget.pending, (state) => {
         state.status = "loading";
+        state.error = null;
       })
       .addCase(fetchBudget.fulfilled, (state, action) => {
         state.status = "succeeded";
@@ -58,11 +72,15 @@ const budgetSlice = createSlice({
           state.budgets.push(action.payload);
         }
       })
-      .addCase(fetchBudget.rejected, (state) => {
+      .addCase(fetchBudget.rejected, (state, action) => {
         state.status = "failed";
+        state.error = action.error.message ?? "Unknown error";
+      })
+      .addCase(fetchAllBudgets.fulfilled, (state, action) => {
+        state.status = "succeeded";
+        state.budgets = action.payload;
       })
       .addCase(setBudget.fulfilled, (state, action) => {
-        state.status = "succeeded";
         const idx = state.budgets.findIndex(
           (b) => b.month === action.payload.month
         );
